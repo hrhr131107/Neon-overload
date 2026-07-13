@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>사이버 둠: 레이비린스 3D - 물량 & 가격 밸런스 패치</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body { background-color: #010103; overflow: hidden; font-family: 'Segoe UI', sans-serif; color: #fff; }
+        
+        #game-container { position: relative; width: 100vw; height: 100vh; cursor: crosshair; }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        /* 상단 HUD */
+        #hud-top { position: absolute; top: 20px; left: 20px; display: flex; gap: 15px; align-items: center; }
+        .stat-box { background: rgba(5, 0, 0, 0.85); border: 2px solid #ff0055; padding: 10px 20px; border-radius: 6px; box-shadow: 0 0 15px rgba(255, 0, 85, 0.4); text-align: center; }
+        .stat-title { font-size: 10px; color: #ff0055; font-weight: bold; letter-spacing: 1px; }
+        .stat-value { font-size: 22px; font-weight: 900; font-family: monospace; color: #fff; }
+
+        /* 체력 강화 버튼 - [가격 인상 반영] */
+        #hp-upgrade-btn { background: #ff0055; border: 2px solid #ff3377; padding: 12px 15px; border-radius: 6px; color: #fff; font-weight: bold; cursor: pointer; box-shadow: 0 0 15px rgba(255, 0, 85, 0.5); font-size: 12px; transition: 0.2s; }
+        #hp-upgrade-btn:hover { background: #ff3377; transform: scale(1.03); }
+
+        /* 웨이브 HUD */
+        #wave-box { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.9); border: 2px solid #ffcc00; padding: 10px 30px; border-radius: 6px; text-align: center; box-shadow: 0 0 20px rgba(255, 204, 0, 0.3); }
+        #wave-title { font-size: 11px; color: #ffcc00; font-weight: bold; letter-spacing: 2px; }
+        #wave-val { font-size: 28px; font-weight: 900; color: #fff; font-family: monospace; }
+        #wave-timer { font-size: 12px; color: #888; margin-top: 2px; font-family: monospace; }
+        
+        /* [제거됨] 적 수량 카운터 */
+
+        /* 보스 등장 경고 알림 */
+        #boss-alert { display: none; position: absolute; top: 150px; left: 50%; transform: translateX(-50%); color: #ff0000; font-size: 32px; font-weight: 900; letter-spacing: 5px; text-shadow: 0 0 20px #ff0000; animation: blink 0.5s infinite alternate; z-index: 5; }
+        @keyframes blink { from { opacity: 1; } to { opacity: 0.3; } }
+
+        /* 미니맵 */
+        #minimap-container { position: absolute; top: 20px; right: 20px; border: 2px solid #ff0055; border-radius: 6px; box-shadow: 0 0 15px rgba(255, 0, 85, 0.3); background: rgba(0,0,0,0.9); padding: 5px; }
+        #minimap-title { font-size: 10px; color: #ff0055; text-align: center; margin-bottom: 3px; font-weight: bold; }
+
+        /* 크로스헤어 */
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; pointer-events: none; border: 1px solid rgba(255, 0, 55, 0.8); border-radius: 50%; }
+
+        /* 하단 무기 상점 UI */
+        #weapon-select { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; background: rgba(10, 0, 5, 0.9); padding: 10px; border-radius: 10px; border: 1px solid #300; }
+        .weapon-card { width: 135px; padding: 8px; border: 2px solid #311; border-radius: 6px; text-align: center; background: rgba(20, 5, 5, 0.6); position: relative; cursor: pointer; }
+        .weapon-card.active { border-color: #ff0055; box-shadow: 0 0 15px rgba(255, 0, 55, 0.5); background: rgba(255, 0, 55, 0.1); }
+        .weapon-card.locked { background: rgba(5, 5, 5, 0.9); border-style: dashed; border-color: #444; }
+        
+        .num-tag { font-size: 10px; background: #222; padding: 1px 5px; border-radius: 3px; display: inline-block; margin-bottom: 4px; color: #aaa; }
+        .weapon-card.active .num-tag { background: #ff0055; color: #fff; font-weight: bold; }
+        .wpn-name { font-size: 10px; font-weight: bold; color: #ccc; min-height: 25px; display: flex; align-items: center; justify-content: center; }
+        
+        .buy-overlay { font-size: 9px; color: #ffcc00; font-weight: bold; margin-top: 4px; background: rgba(255,180,0,0.15); padding: 2px; border-radius: 3px; border: 1px solid rgba(255,200,0,0.3); }
+        .weapon-card:not(.locked) .buy-overlay { display: none; }
+
+        #controls-guide { position: absolute; bottom: 20px; left: 20px; background: rgba(0,0,0,0.8); padding: 10px; border-radius: 6px; font-size: 11px; color: #aaa; line-height: 1.5; border: 1px solid #200; }
+        #controls-guide b { color: #ff0055; }
+
+        /* 게임 오버 */
+        #game-over { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #0a0002; flex-direction: column; justify-content: center; align-items: center; z-index: 10; }
+        #game-over h1 { font-size: 55px; color: #ff0000; margin-bottom: 15px; text-shadow: 0 0 30px #ff0000; font-weight: 900; letter-spacing: 3px; }
+        #game-over button { padding: 12px 35px; font-size: 16px; background: #ff0055; border: none; cursor: pointer; font-weight: bold; border-radius: 6px; color: #fff; box-shadow: 0 0 15px #ff0055; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="hud-top">
+            <div class="stat-box">
+                <div class="stat-title">VITAL / MAX</div>
+                <div class="stat-value"><span id="hp-val">100</span> / <span id="max-hp-val">100</span></div>
+            </div>
+            <button id="hp-upgrade-btn" onclick="upgradeMaxHp()">체력 강화 (+50)<br><span style="color:#ffcc00; font-size:10px;">Cost: 600 Pts</span></button>
+            <div class="stat-box">
+                <div class="stat-title">SCORE POINTS</div>
+                <div class="stat-value" id="score-val">0</div>
+            </div>
+        </div>
+
+        <div id="wave-box">
+            <div id="wave-title">SURVIVAL WAVE</div>
+            <div id="wave-val">WAVE 1</div>
+            <div id="wave-timer">NEXT IN: 10.0s</div>
+            </div>
+
+        <div id="boss-alert">⚠ BOSS APPROACHING ⚠</div>
+
+        <div id="minimap-container">
+            <div id="minimap-title">LIMIT RADAR</div>
+            <canvas id="minimap" width="120" height="120"></canvas>
+        </div>
+
+        <div id="crosshair"></div>
+
+        <div id="controls-guide">
+            <b>[BALANCE PATCH]</b><br>
+            [제거] 맵 내 적 개수 60마리 제한 초과 패배 조건.<br>
+            [인상] 체력 최대치 강화(VITAL UP) 버튼 포인트 소모량 <b>300 $\rightarrow$ 600 Pts</b>.
+        </div>
+
+        <div id="weapon-select">
+            <div class="weapon-card active" id="wpn-1" onclick="selectWeapon(1)">
+                <span class="num-tag">1</span>
+                <div class="wpn-name">PLASMA RIFLE</div>
+                <div class="buy-overlay">기본 지급</div>
+            </div>
+            <div class="weapon-card locked" id="wpn-2" onclick="buyWeapon(2, 2500)">
+                <span class="num-tag">2</span>
+                <div class="wpn-name" style="color: #ff55ff;">NEON RAILGUN ◆</div>
+                <div class="buy-overlay">BUY: 2500 Pts</div>
+            </div>
+            <div class="weapon-card locked" id="wpn-3" onclick="buyWeapon(3, 7000)">
+                <span class="num-tag">3</span>
+                <div class="wpn-name" style="color: #33ff88;">HEAVY ROCKET ◆</div>
+                <div class="buy-overlay">BUY: 7000 Pts</div>
+            </div>
+            <div class="weapon-card locked" id="wpn-4" onclick="buyWeapon(4, 15000)">
+                <span class="num-tag">4</span>
+                <div class="wpn-name" style="color: #ffcc00;">NEON KATANA ◆</div>
+                <div class="buy-overlay">BUY: 15000 Pts</div>
+            </div>
+            <div class="weapon-card locked" id="wpn-5" onclick="buyWeapon(5, 35000)">
+                <span class="num-tag">5</span>
+                <div class="wpn-name" style="color: #00ffaa;">CYBER BLASTER</div>
+                <div class="buy-overlay">BUY: 35000 Pts</div>
+            </div>
+        </div>
+
+        <div id="game-over">
+            <h1 id="game-over-title">YOU WERE ERASED</h1>
+            <p style="color: #888; margin-bottom: 20px;" id="game-over-sub">정신 방어선 구축 실패.</p>
+            <button onclick="resetGame()">RESPAWN</button>
+        </div>
+
+        <canvas id="renderCanvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('renderCanvas');
+        const ctx = canvas.getContext('2d');
+        const mCanvas = document.getElementById('minimap');
+        const mCtx = mCanvas.getContext('2d');
+
+        let width, height;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let currentWave = 1;
+        let waveTimer = 10.0;
+        let lastTime = performance.now();
+
+        let hp = 100;
+        let maxHp = 100;
+        let score = 0;
+        let currentWeapon = 1;
+        let isGameOver = false;
+        let flashAlpha = 0;
+        let isMouseDown = false;
+        let fireCooldown = 0;
+        let katanaSlashTime = 0; 
+        let alertDisplayTimer = 0;
+
+        let unlockedWeapons = { 1: true, 2: false, 3: false, 4: false, 5: false };
+
+        const player = { x: 120, y: 120, size: 14, speed: 4.0 };
+        const keys = { w: false, a: false, s: false, d: false };
+
+        const weapons = {
+            1: { name: 'PLASMA RIFLE', color: '#00ffff', size: 9, count: 2, rate: 7, type: 'ranged' },
+            2: { name: 'NEON RAILGUN', color: '#ff00ff', size: 6, count: 5, rate: 4, type: 'ranged' },
+            3: { name: 'HEAVY ROCKET', color: '#00ff66', size: 30, count: 5, rate: 35, type: 'ranged' },
+            4: { name: 'NEON KATANA', color: '#ffcc00', range: 140, rate: 12, type: 'melee' },
+            5: { name: 'CYBER BLASTER', color: '#00ffaa', size: 11, count: 2, rate: 6, type: 'ranged' } 
+        };
+
+        const mapSize = 12;
+        const tileSize = 80;
+        const maze = [
+            [1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,1,0,0,0,0,0,0,1],
+            [1,0,1,0,1,0,1,1,1,1,0,1],
+            [1,0,1,0,0,0,0,0,0,1,0,1],
+            [1,0,1,1,1,1,1,1,0,1,0,1],
+            [1,0,0,0,0,0,0,1,0,0,0,1],
+            [1,1,1,1,0,1,0,1,1,1,0,1],
+            [1,0,0,1,0,1,0,0,0,1,0,1],
+            [1,0,0,0,0,1,1,1,0,1,0,1],
+            [1,0,1,1,0,0,0,1,0,0,0,1],
+            [1,0,0,0,0,1,0,0,0,1,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        let enemies = [];
+        let particles = [];
+        let mouseX = width / 2, mouseY = height / 2;
+
+        function checkCollision(nx, ny) {
+            let buffer = player.size;
+            let checkPoints = [
+                {x: nx - buffer, y: ny - buffer}, {x: nx + buffer, y: ny - buffer},
+                {x: nx - buffer, y: ny + buffer}, {x: nx + buffer, y: ny + buffer}
+            ];
+            for (let pt of checkPoints) {
+                let mapX = Math.floor(pt.x / tileSize);
+                let mapY = Math.floor(pt.y / tileSize);
+                if (maze[mapY][mapX] === 1) return true;
+            }
+            return false;
+        }
+
+        function buyWeapon(id, price) {
+            if (unlockedWeapons[id]) {
+                selectWeapon(id);
+                return;
+            }
+            if (score >= price) {
+                score -= price;
+                unlockedWeapons[id] = true;
+                document.getElementById('score-val').textContent = score;
+                const card = document.getElementById(`wpn-${id}`);
+                card.classList.remove('locked');
+                card.setAttribute("onclick", `selectWeapon(${id})`);
+                selectWeapon(id);
+            } else {
+                alert("포인트가 많이 부족합니다!");
+            }
+        }
+
+        function selectWeapon(id) {
+            if (!unlockedWeapons[id]) return;
+            currentWeapon = id;
+            document.querySelectorAll('.weapon-card').forEach(c => c.classList.remove('active'));
+            document.getElementById(`wpn-${id}`).classList.add('active');
+        }
+
+        // 최대 체력 업그레이드 함수 - 비용 변경 반영 (300 -> 600)
+        function upgradeMaxHp() {
+            if (score >= 600) {
+                score -= 600;
+                maxHp += 50;
+                hp = maxHp; 
+                document.getElementById('score-val').textContent = score;
+                document.getElementById('hp-val').textContent = hp;
+                document.getElementById('max-hp-val').textContent = maxHp;
+                flashAlpha = 0.2;
+            } else {
+                alert("체력 강화 포인트가 부족합니다. (600 Pts 필요)");
+            }
+        }
+
+        window.addEventListener('mousemove', (e) => { mouseX = e.clientX; mouseY = e.clientY; });
+        window.addEventListener('keydown', (e) => {
+            let key = e.key.toLowerCase();
+            if (key in keys) keys[key] = true;
+            if (['1', '2', '3', '4', '5'].includes(e.key)) {
+                let targetId = parseInt(e.key);
+                if (unlockedWeapons[targetId]) {
+                    selectWeapon(targetId);
+                }
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            let key = e.key.toLowerCase();
+            if (key in keys) keys[key] = false;
+        });
+
+        window.addEventListener('mousedown', (e) => {
+            if (e.clientY > height - 120 || e.clientY < 100) return;
+            isMouseDown = true; 
+        });
+        window.addEventListener('mouseup', () => { isMouseDown = false; });
+
+        function triggerGameOver() {
+            isGameOver = true;
+            // [제거] overload 체크 로직
+            document.getElementById('game-over-title').textContent = "YOU WERE ERASED";
+            document.getElementById('game-over-sub').textContent = `정신 자가방어 파괴됨 | 최종 WAVE ${currentWave} | 스코어: ${score}`;
+            document.getElementById('game-over').style.display = 'flex';
+        }
+
+        function fireWeapon() {
+            if(fireCooldown > 0) return;
+            const wpn = weapons[currentWeapon];
+            fireCooldown = wpn.rate;
+
+            if (wpn.type === 'ranged') {
+                flashAlpha = currentWeapon === 5 ? 0.06 : 0.15;
+                for(let i=0; i<wpn.count; i++) {
+                    particles.push({
+                        x: width / 2,
+                        y: height - 100,
+                        vx: (mouseX - (width/2)) / 12 + (Math.random() - 0.5) * (currentWeapon === 2 ? 1 : 7),
+                        vy: (mouseY - (height - 100)) / 12 + (Math.random() - 0.5) * (currentWeapon === 2 ? 1 : 7),
+                        size: wpn.size * (0.7 + Math.random()*0.3),
+                        color: wpn.color,
+                        life: 1.0,
+                        isBullet: true
+                    });
+                }
+            } else if (wpn.type === 'melee') {
+                katanaSlashTime = 6; 
+                flashAlpha = 0.05;
+
+                enemies.forEach(enemy => {
+                    if (!enemy.screenX) return;
+                    let dx = enemy.screenX - width / 2;
+                    let worldDist = Math.sqrt((enemy.worldX - player.x)**2 + (enemy.worldY - player.y)**2);
+
+                    if (worldDist <= wpn.range && Math.abs(dx) < enemy.radius * 2.5) {
+                        if (enemy.isBoss) {
+                            enemy.bossHp--;
+                            if(enemy.bossHp <= 0) {
+                                score += 1000; 
+                                enemy.kill();
+                            }
+                        } else {
+                            score += 15 + currentWave;
+                            enemy.kill();
+                        }
+                        document.getElementById('score-val').textContent = score;
+                    }
+                });
+            }
+        }
+
+        class NightmareEnemy {
+            constructor(isBoss = false) { 
+                this.isBoss = isBoss;
+                this.reset(); 
+            }
+            reset() {
+                let rx, ry;
+                do {
+                    rx = Math.floor(Math.random() * (mapSize - 2)) + 1;
+                    ry = Math.floor(Math.random() * (mapSize - 2)) + 1;
+                } while(maze[ry][rx] === 1 || Math.abs(rx*tileSize - player.x) < 150);
+
+                this.worldX = rx * tileSize + tileSize/2;
+                this.worldY = ry * tileSize + tileSize/2;
+
+                if (this.isBoss) {
+                    this.size = 80; 
+                    this.speed = 1.3; 
+                    this.bossHp = 15; 
+                } else {
+                    this.size = 19 + (currentWave * 1.5);
+                    this.speed = 1.7 + Math.random() * 0.8 + (currentWave * 0.2);
+                }
+            }
+            kill() {
+                for(let k=0; k < (this.isBoss ? 30 : 8); k++) {
+                    particles.push({
+                        x: this.screenX || width/2, y: this.screenY || height/2,
+                        vx: (Math.random()-0.5)*14, vy: (Math.random()-0.5)*14,
+                        size: this.isBoss ? 6 : 2.5, color: this.isBoss ? '#ffff00' : '#ff0000', life: 0.4, isBullet: false
+                    });
+                }
+                let idx = enemies.indexOf(this);
+                if(idx > -1) enemies.splice(idx, 1);
+            }
+            update() {
+                let dx = player.x - this.worldX;
+                let dy = player.y - this.worldY;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (dist > 5) {
+                    let nextX = this.worldX + (dx / dist) * this.speed;
+                    let nextY = this.worldY + (dy / dist) * this.speed;
+                    if(!checkCollision(nextX, this.worldY)) this.worldX = nextX;
+                    if(!checkCollision(this.worldX, nextY)) this.worldY = nextY;
+                }
+
+                let collideRange = this.isBoss ? 55 : (24 + (currentWave * 0.5));
+                if (dist < collideRange) {
+                    hp -= this.isBoss ? 40 : 20; 
+                    document.getElementById('hp-val').textContent = Math.max(0, hp);
+                    if (hp <= 0) {
+                        triggerGameOver();
+                    }
+                    if (this.isBoss) {
+                        this.reset(); 
+                    } else {
+                        let idx = enemies.indexOf(this);
+                        if(idx > -1) enemies.splice(idx, 1);
+                    }
+                }
+            }
+            draw() {
+                let rx = this.worldX - player.x;
+                let ry = this.worldY - player.y;
+
+                let screenX = width / 2 + rx * (340 / Math.max(20, Math.sqrt(rx*rx + ry*ry)));
+                let screenY = height / 2 + ry * (340 / Math.max(20, Math.sqrt(rx*rx + ry*ry)));
+                let rSize = this.size * (340 / Math.max(20, Math.sqrt(rx*rx + ry*ry)));
+
+                let d = Math.sqrt(rx*rx + ry*ry);
+                if (d < 600) {
+                    ctx.save();
+                    let grad = ctx.createRadialGradient(screenX, screenY, rSize*0.1, screenX, screenY, rSize);
+                    
+                    if (this.isBoss) {
+                        grad.addColorStop(0, '#ffff00');
+                        grad.addColorStop(0.4, '#ff3300');
+                        grad.addColorStop(1, '#000000');
+                        ctx.shadowColor = '#ffff00';
+                    } else {
+                        grad.addColorStop(0, currentWave >= 5 ? '#ff00ff' : '#ff0000');
+                        grad.addColorStop(0.5, '#550011');
+                        grad.addColorStop(1, '#000000');
+                        ctx.shadowColor = '#ff0000';
+                    }
+                    
+                    ctx.fillStyle = grad;
+                    ctx.shadowBlur = this.isBoss ? 35 : (15 + currentWave * 2);
+                    ctx.beginPath(); ctx.arc(screenX, screenY, rSize, 0, Math.PI*2); ctx.fill();
+                    ctx.restore();
+
+                    this.screenX = screenX; this.screenY = screenY; this.radius = rSize;
+                }
+            }
+        }
+
+        function initEnemies() {
+            enemies = [];
+            let startCount = 4 + currentWave;
+            for(let i=0; i<startCount; i++) enemies.push(new NightmareEnemy(false));
+        }
+
+        function drawMinimap() {
+            mCtx.fillStyle = '#050002';
+            mCtx.fillRect(0, 0, mCanvas.width, mCanvas.height);
+            let mScale = mCanvas.width / (mapSize * tileSize);
+
+            for(let y=0; y<mapSize; y++) {
+                for(let x=0; x<mapSize; x++) {
+                    if(maze[y][x] === 1) {
+                        let wx = x * tileSize + tileSize/2;
+                        let wy = y * tileSize + tileSize/2;
+                        let pDist = Math.sqrt((wx - player.x)**2 + (wy - player.y)**2);
+                        if(pDist < 220) {
+                            mCtx.fillStyle = '#3a1015';
+                            mCtx.fillRect(x * tileSize * mScale, y * tileSize * mScale, tileSize * mScale - 1, tileSize * mScale - 1);
+                        }
+                    }
+                }
+            }
+
+            enemies.forEach(e => {
+                let eDist = Math.sqrt((e.worldX - player.x)**2 + (e.worldY - player.y)**2);
+                if(eDist < 220) {
+                    mCtx.fillStyle = e.isBoss ? '#ffff00' : '#ff0000';
+                    mCtx.beginPath(); mCtx.arc(e.worldX * mScale, e.worldY * mScale, e.isBoss ? 6 : 3, 0, Math.PI*2); mCtx.fill();
+                }
+            });
+
+            mCtx.fillStyle = '#ff0055';
+            mCtx.beginPath(); mCtx.arc(player.x * mScale, player.y * mScale, 3.5, 0, Math.PI*2); mCtx.fill();
+        }
+
+        function resetGame() {
+            hp = 100; maxHp = 100; score = 0; currentWave = 1; waveTimer = 10.0;
+            player.x = 120; player.y = 120;
+            alertDisplayTimer = 0;
+            document.getElementById('boss-alert').style.display = 'none';
+            
+            unlockedWeapons = { 1: true, 2: false, 3: false, 4: false, 5: false };
+            const initialPrices = { 2: 2500, 3: 7000, 4: 15000, 5: 35000 };
+            for(let id=2; id<=5; id++) {
+                let card = document.getElementById(`wpn-${id}`);
+                card.className = "weapon-card locked";
+                card.setAttribute("onclick", `buyWeapon(${id}, ${initialPrices[id]})`);
+            }
+            selectWeapon(1);
+
+            document.getElementById('hp-val').textContent = hp;
+            document.getElementById('max-hp-val').textContent = maxHp;
+            document.getElementById('score-val').textContent = score;
+            document.getElementById('wave-val').textContent = `WAVE ${currentWave}`;
+            isGameOver = false;
+            document.getElementById('game-over').style.display = 'none';
+            initEnemies();
+            particles = [];
+            lastTime = performance.now();
+            loop();
+        }
+
+        function loop() {
+            if(isGameOver) return;
+
+            let now = performance.now();
+            let dt = (now - lastTime) / 1000;
+            lastTime = now;
+
+            // [제거됨] enemy-curr 마크업 갱신 및 오버로드 체크 로직
+
+            if (alertDisplayTimer > 0) {
+                alertDisplayTimer -= dt;
+                if (alertDisplayTimer <= 0) document.getElementById('boss-alert').style.display = 'none';
+            }
+
+            if(!isGameOver) {
+                waveTimer -= dt;
+                if(waveTimer <= 0) {
+                    currentWave++;
+                    waveTimer = 10.0;
+                    score += 150; 
+                    document.getElementById('wave-val').textContent = `WAVE ${currentWave}`;
+                    document.getElementById('score-val').textContent = score;
+                    flashAlpha = 0.25;
+
+                    if (currentWave % 10 === 0) {
+                        document.getElementById('boss-alert').style.display = 'block';
+                        alertDisplayTimer = 2.5; 
+                        enemies.push(new NightmareEnemy(true));
+                    }
+                }
+                document.getElementById('wave-timer').textContent = `NEXT IN: ${Math.max(0, waveTimer).toFixed(1)}s`;
+            }
+
+            if(fireCooldown > 0) fireCooldown--;
+            if(isMouseDown) fireWeapon();
+
+            let nextX = player.x;
+            let nextY = player.y;
+            if (keys.w) nextY -= player.speed;
+            if (keys.s) nextY += player.speed;
+            if (keys.a) nextX -= player.speed;
+            if (keys.d) nextX += player.speed;
+
+            if (!checkCollision(nextX, player.y)) player.x = nextX;
+            if (!checkCollision(player.x, nextY)) player.y = nextY;
+
+            ctx.fillStyle = '#020001'; ctx.fillRect(0, 0, width, height);
+
+            let targetEnemyCount = 4 + currentWave;
+            if (enemies.filter(e => !e.isBoss).length < targetEnemyCount) {
+                enemies.push(new NightmareEnemy(false));
+            }
+
+            let wallsToRender = [];
+            for (let y = 0; y < mapSize; y++) {
+                for (let x = 0; x < mapSize; x++) {
+                    if (maze[y][x] === 1) {
+                        let wx = x * tileSize; let wy = y * tileSize;
+                        let corners = [
+                            {x: wx, y: wy}, {x: wx + tileSize, y: wy},
+                            {x: wx + tileSize, y: wy + tileSize}, {x: wx, y: wy + tileSize}
+                        ];
+                        let cx = wx + tileSize/2; let cy = wy + tileSize/2;
+                        let dist = Math.sqrt((cx - player.x)**2 + (cy - player.y)**2);
+
+                        if(dist < 450) {
+                            wallsToRender.push({x: x, y: y, dist: dist, corners: corners});
+                        }
+                    }
+                }
+            }
+
+            wallsToRender.sort((a, b) => b.dist - a.dist);
+
+            wallsToRender.forEach(wall => {
+                let projCorners = wall.corners.map(c => {
+                    let rx = c.x - player.x; let ry = c.y - player.y;
+                    let flatDist = Math.sqrt(rx*rx + ry*ry);
+                    if(flatDist < 10) flatDist = 10;
+                    let s = 340 / flatDist;
+                    return { x: width / 2 + rx * s, y: height / 2 + ry * s };
+                });
+
+                let brightness = Math.max(5, Math.min(50, 22000 / wall.dist));
+                ctx.fillStyle = `rgba(${brightness * 1.2}, ${brightness * 0.1}, ${brightness * 0.2}, 0.88)`;
+                ctx.strokeStyle = `rgba(255, 0, 55, ${brightness / 50})`;
+                ctx.lineWidth = 1.5;
+
+                ctx.beginPath();
+                ctx.moveTo(projCorners[0].x, projCorners[0].y);
+                for(let i=1; i<4; i++) ctx.lineTo(projCorners[i].x, projCorners[i].y);
+                ctx.closePath(); ctx.fill(); ctx.stroke();
+            });
+
+            enemies.forEach(e => { e.update(); e.draw(); });
+
+            for(let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.life -= 0.05;
+
+                ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+                ctx.globalAlpha = 1;
+
+                if (p.isBullet && p.life > 0.05) {
+                    enemies.forEach(enemy => {
+                        if(!enemy.screenX) return;
+                        let dx = p.x - enemy.screenX;
+                        let dy = p.y - enemy.screenY;
+                        if (Math.sqrt(dx*dx + dy*dy) < enemy.radius * 1.2) {
+                            if(enemy.isBoss) {
+                                enemy.bossHp--;
+                                if(enemy.bossHp <= 0) {
+                                    score += 1000;
+                                    enemy.kill();
+                                }
+                            } else {
+                                score += 20;
+                                enemy.kill();
+                            }
+                            document.getElementById('score-val').textContent = score;
+                            p.life = 0;
+                        }
+                    });
+                }
+                if(p.life <= 0) particles.splice(i, 1);
+            }
+
+            const activeColor = weapons[currentWeapon].color;
+            ctx.save();
+            if (currentWeapon === 4) {
+                ctx.strokeStyle = activeColor; ctx.lineWidth = 5; ctx.shadowBlur = 20; ctx.shadowColor = activeColor;
+                ctx.beginPath();
+                if (katanaSlashTime > 0) {
+                    ctx.moveTo(width / 2 - 120, height - 20); ctx.lineTo(width / 2 + 100, height - 150);
+                    katanaSlashTime--;
+                    ctx.save(); ctx.strokeStyle = 'rgba(255, 200, 0, 0.6)'; ctx.lineWidth = 12; ctx.beginPath();
+                    ctx.moveTo(width/2 - 120, height/2 + 60); ctx.lineTo(width/2 + 120, height/2 - 10); ctx.stroke(); ctx.restore();
+                } else {
+                    ctx.moveTo(width / 2 + 40, height); ctx.lineTo(width / 2 + 100, height - 140);
+                }
+                ctx.stroke();
+            } else {
+                ctx.fillStyle = '#0a0204'; ctx.strokeStyle = activeColor; ctx.lineWidth = currentWeapon === 5 ? 5 : 4;
+                ctx.beginPath();
+                ctx.moveTo(width/2 - 40, height); ctx.lineTo(width/2 - 20, height - 130);
+                ctx.lineTo(width/2 + 20, height - 130); ctx.lineTo(width/2 + 40, height);
+                ctx.fill(); ctx.stroke();
+            }
+            ctx.restore();
+
+            if(flashAlpha > 0) {
+                ctx.fillStyle = activeColor; ctx.globalAlpha = flashAlpha;
+                ctx.fillRect(0,0,width,height); ctx.globalAlpha = 1;
+                flashAlpha -= 0.04;
+            }
+
+            drawMinimap();
+            requestAnimationFrame(loop);
+        }
+
+        initEnemies();
+        loop();
+    </script>
+</body>
+</html>
